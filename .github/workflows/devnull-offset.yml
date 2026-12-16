@@ -1,0 +1,33 @@
+on: [push, workflow_dispatch]
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - if: runner.os == 'macOS'
+        run: brew install coreutils # GNU cat as `gcat`
+      - shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then GNU_CAT=gcat; else GNU_CAT=cat; fi
+          export GNU_CAT
+          echo "== $RUNNER_OS $RUNNER_ARCH, $($GNU_CAT --version | head -1)"
+
+          echo "== does writing advance a /dev/null offset?"
+          python3 -c '
+          import os
+          fd = os.open("/dev/null", os.O_RDWR)
+          os.write(fd, b"to stdout\n")
+          print("offset after write:", os.lseek(fd, 0, os.SEEK_CUR))'
+
+          echo "== the test child, stdin and stdout on separate opens of /dev/null"
+          # stdout is /dev/null, so report on stderr; `1<>` opens read-write like Lean's runtime
+          sh -c 'echo out; $GNU_CAT; echo "GNU cat exit $?" >&2' </dev/null 1<>/dev/null
+          if [ "$RUNNER_OS" = macOS ]; then
+            sh -c 'echo out; cat; echo "BSD cat exit $?" >&2' </dev/null 1<>/dev/null
+          fi
+
+          echo "== control: same, but nothing written to stdout first"
+          sh -c '$GNU_CAT; echo "GNU cat exit $?" >&2' </dev/null 1<>/dev/null
